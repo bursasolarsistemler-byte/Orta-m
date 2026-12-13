@@ -125,7 +125,10 @@ public class MainActivity extends Activity implements Core.Ui {
         input.setPadding(dp(12), dp(10), dp(12), dp(10));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setImeOptions(EditorInfo.IME_ACTION_SEND);
-        input.setOnEditorActionListener((v, id, e) -> { send(); return true; });
+        input.setOnEditorActionListener((v, id, e) -> {
+            if (e == null || e.getAction() == android.view.KeyEvent.ACTION_DOWN) send();
+            return true;
+        });
         row.addView(input, new LinearLayout.LayoutParams(0, -2, 1));
         Button go = new Button(this);
         go.setText("Gönder");
@@ -262,7 +265,7 @@ public class MainActivity extends Activity implements Core.Ui {
     @Override
     public void onLog(String who, String text) {
         append(who, text);
-        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        scrollDown();
     }
 
     @Override
@@ -286,6 +289,11 @@ public class MainActivity extends Activity implements Core.Ui {
         }
     }
 
+    /** fullScroll odağı kaydırıyor; onun yerine sadece aşağı kaydır, imleç yazı kutusunda kalsın. */
+    private void scrollDown() {
+        logScroll.post(() -> logScroll.scrollTo(0, Math.max(0, logView.getHeight() - logScroll.getHeight())));
+    }
+
     private void renderLog() {
         logText.clear();
         JSONArray a = G.log(this);
@@ -293,7 +301,7 @@ public class MainActivity extends Activity implements Core.Ui {
             JSONObject o = a.optJSONObject(i);
             if (o != null) append(o.optString("w"), o.optString("t"));
         }
-        logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        scrollDown();
     }
 
     private void append(String who, String text) {
