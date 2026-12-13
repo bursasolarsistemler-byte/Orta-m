@@ -36,6 +36,25 @@ public class VoiceService extends Service implements RecognitionListener {
     private Speaker.Listener spk;
     private final Runnable listenR = this::listenNow;
 
+    /** Ekran açık ve kilit açıkken dinle; kilit ekranında devre dışı. */
+    private boolean canListen() {
+        try {
+            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+            android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
+            return (pm == null || pm.isInteractive()) && (km == null || !km.isKeyguardLocked());
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private final android.content.BroadcastReceiver screen = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            String a = i.getAction();
+            if (Intent.ACTION_SCREEN_OFF.equals(a)) { pause(); Speaker.get(c).stop(); }
+            else { h.removeCallbacks(listenR); h.postDelayed(listenR, 600); }
+        }
+    };
+
     public static void start(Context c) {
         try { c.startForegroundService(new Intent(c, VoiceService.class)); } catch (Exception ignored) { }
     }
@@ -55,7 +74,7 @@ public class VoiceService extends Service implements RecognitionListener {
         Notification n = new Notification.Builder(this, "listen")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("Ortağım dinliyor")
-                .setContentText("\"Ortağım\" de, hemen cevap vereyim.")
+                .setContentText("Ekran açıkken \"Ortağım\" de, hemen cevap vereyim.")
                 .setOngoing(true)
                 .setContentIntent(Store.cmdIntent(this, "", 30))
                 .addAction(new Notification.Action.Builder(null, "Dinlemeyi kapat",
@@ -74,6 +93,11 @@ public class VoiceService extends Service implements RecognitionListener {
             else { h.removeCallbacks(listenR); h.postDelayed(listenR, 350); }
         };
         Speaker.get(this).addListener(spk);
+        android.content.IntentFilter f = new android.content.IntentFilter();
+        f.addAction(Intent.ACTION_SCREEN_OFF);
+        f.addAction(Intent.ACTION_SCREEN_ON);
+        f.addAction(Intent.ACTION_USER_PRESENT);
+        registerReceiver(screen, f);
         h.post(listenR);
     }
 
@@ -106,6 +130,7 @@ public class VoiceService extends Service implements RecognitionListener {
 
     private void listenNow() {
         if (!running || listening) return;
+        if (!canListen()) { hearing = false; return; } // kilit açılınca yeniden başlar
         if (Speaker.get(this).isSpeaking()) return;
         if (sr == null) createRecognizer();
         if (sr == null) { h.postDelayed(listenR, 10000); return; }
@@ -185,6 +210,7 @@ public class VoiceService extends Service implements RecognitionListener {
         hearing = false;
         h.removeCallbacksAndMessages(null);
         if (spk != null) Speaker.get(this).removeListener(spk);
+        try { unregisterReceiver(screen); } catch (Exception ignored) { }
         if (sr != null) { try { sr.destroy(); } catch (Exception ignored) { } }
         super.onDestroy();
     }

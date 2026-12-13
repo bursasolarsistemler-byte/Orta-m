@@ -134,35 +134,130 @@ public class Speaker implements TextToSpeech.OnInitListener {
             seq++;
             if (tts != null && ttsState == 1) tts.stop();
             if (player != null) { try { player.stop(); player.release(); } catch (Exception ignored) { } player = null; }
+            if (track != null) { try { track.stop(); track.release(); } catch (Exception ignored) { } track = null; }
             current = null;
             busy = false;
             notifySpeaking(false);
         });
     }
 
+    /** Sıcak ses açık mı ve bugün kota bitmemiş mi? */
+    private boolean warmOn() {
+        android.content.SharedPreferences p = Store.prefs(ctx);
+        if (!p.getBoolean("warm_voice", true)) return false;
+        if (p.getString("gemini_key", "").trim().isEmpty()) return false;
+        String today = new java.text.SimpleDateFormat("yyyyMMdd", Store.TR).format(new java.util.Date());
+        return !today.equals(p.getString("warm_exhausted", ""));
+    }
+
     private void next() {
         if (busy || queue.isEmpty()) return;
-        String key = Store.prefs(ctx).getString("api_key", "").trim();
-        if (key.isEmpty() && ttsState == 0) return; // telefon sesi hazır olunca devam
+        boolean warm = warmOn();
+        if (!warm && ttsState == 0) return; // telefon sesi hazır olunca devam
         busy = true;
         notifySpeaking(true);
         current = queue.poll();
         final int mySeq = ++seq;
         final Item it = current;
-        if (!key.isEmpty()) {
-            String voice = Store.prefs(ctx).getString("voice_id", Store.DEFAULT_VOICE).trim();
-            if (voice.isEmpty()) voice = Store.DEFAULT_VOICE;
-            final String v = voice;
+        if (warm) {
+            final String key = Store.prefs(ctx).getString("gemini_key", "").trim();
+            final String voice = Store.prefs(ctx).getString("warm_name", "Achird");
             net.execute(() -> {
-                File f = eleven(it.text, key, v);
+                Object[] pcm = warmPcm(it.text, key, voice);
                 main.post(() -> {
                     if (mySeq != seq) return;
-                    if (f != null) play(f, mySeq); else phone(it.text, mySeq);
+                    if (pcm != null) playPcm((byte[]) pcm[0], (Integer) pcm[1], mySeq); else phone(it.text, mySeq);
                 });
             });
         } else {
             phone(it.text, mySeq);
         }
+    }
+
+    private android.media.AudioTrack track;
+
+    private void playPcm(byte[] data, int rate, int mySeq) {
+        try {
+            int len = data.length & ~1;
+            track = new android.media.AudioTrack.Builder()
+                    .setAudioAttributes(attrs())
+                    .setAudioFormat(new android.media.AudioFormat.Builder()
+                            .setSampleRate(rate)
+                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(android.media.AudioFormat.CHANNEL_OUT_MONO).build())
+                    .setTransferMode(android.media.AudioTrack.MODE_STATIC)
+                    .setBufferSizeInBytes(len)
+                    .build();
+            track.write(data, 0, len);
+            track.play();
+            long ms = (long) (len / 2) * 1000L / rate + 250;
+            final android.media.AudioTrack my = track;
+            main.postDelayed(() -> {
+                try { my.stop(); my.release(); } catch (Exception ignored) { }
+                if (track == my) track = null;
+                finish(String.valueOf(mySeq));
+            }, ms);
+        } catch (Exception e) {
+            if (current != null) phone(current.text, mySeq); else finish(String.valueOf(mySeq));
+        }
+    }
+
+    private static final String[] TTS_MODELS = {"gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts"};
+    private static final String STYLE = "Şunu 30'lu yaşlarda, sıcakkanlı, samimi, güler yüzlü Ankaralı bir erkek arkadaş gibi, "
+            + "rahat ve içten bir tonla, doğal bir hızda Türkçe söyle: ";
+
+    /** Gemini ses modelinden ham ses (PCM) ister. {veri, örnekleme hızı} ya da null döner. */
+    private Object[] warmPcm(String text, String key, String voice) {
+        boolean quota = false;
+        for (String model : TTS_MODELS) {
+            HttpURLConnection c = null;
+            try {
+                URL u = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
+                c = (HttpURLConnection) u.openConnection();
+                c.setRequestMethod("POST");
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(30000);
+                c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "application/json");
+                c.setRequestProperty("x-goog-api-key", key);
+                JSONObject body = new JSONObject()
+                        .put("contents", new org.json.JSONArray().put(new JSONObject().put("parts",
+                                new org.json.JSONArray().put(new JSONObject().put("text", STYLE + text)))))
+                        .put("generationConfig", new JSONObject()
+                                .put("responseModalities", new org.json.JSONArray().put("AUDIO"))
+                                .put("speechConfig", new JSONObject().put("voiceConfig",
+                                        new JSONObject().put("prebuiltVoiceConfig", new JSONObject().put("voiceName", voice)))));
+                try (OutputStream os = c.getOutputStream()) { os.write(body.toString().getBytes("UTF-8")); }
+                int code = c.getResponseCode();
+                if (code == 429) { quota = true; continue; }
+                if (code != 200) continue;
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                }
+                JSONObject r = new JSONObject(bo.toString("UTF-8"));
+                org.json.JSONArray parts = r.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+                for (int i = 0; i < parts.length(); i++) {
+                    JSONObject inl = parts.getJSONObject(i).optJSONObject("inlineData");
+                    if (inl == null) continue;
+                    byte[] pcm = android.util.Base64.decode(inl.getString("data"), android.util.Base64.DEFAULT);
+                    int rate = 24000;
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("rate=(\\d+)").matcher(inl.optString("mimeType"));
+                    if (m.find()) rate = Integer.parseInt(m.group(1));
+                    if (pcm.length > 1000) return new Object[]{pcm, rate};
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }
+        if (quota) {
+            String today = new java.text.SimpleDateFormat("yyyyMMdd", Store.TR).format(new java.util.Date());
+            Store.prefs(ctx).edit().putString("warm_exhausted", today).apply();
+        }
+        return null;
     }
 
     private void phone(String text, int mySeq) {

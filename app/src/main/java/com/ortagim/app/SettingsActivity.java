@@ -46,6 +46,15 @@ public class SettingsActivity extends Activity {
         pick.setOnClickListener(v -> pickVoice());
         l.addView(pick);
 
+        l.addView(check("Sıcak ses (Gemini, ücretsiz) — Gemini anahtarı gerekir", "warm_voice", true));
+        warmLabel = text("");
+        l.addView(warmLabel);
+        updateWarmLabel();
+        Button warmPick = new Button(this);
+        warmPick.setText("Sıcak ses karakteri seç");
+        warmPick.setOnClickListener(v -> pickWarm());
+        l.addView(warmPick);
+        l.addView(text("Sıcak sesin günlük ücretsiz kotası dolarsa o gün telefonun sesiyle devam eder.\nTelefon sesi ayarları:"));
         l.addView(text("Ses tonu (sola: kalın, sağa: ince)"));
         l.addView(slider("pitch", 0.9f, 0.5f, 1.5f));
         l.addView(text("Konuşma hızı"));
@@ -144,7 +153,29 @@ public class SettingsActivity extends Activity {
         setContentView(sv);
     }
 
-    private TextView memLabel;
+    private TextView memLabel, warmLabel;
+    private static final String[][] WARM = {
+            {"Achird", "Samimi, arkadaş canlısı (önerilen)"}, {"Umbriel", "Rahat, sakin"}, {"Sadachbia", "Neşeli, canlı"},
+            {"Algenib", "Kalın, tok"}, {"Charon", "Ağırbaşlı, net"}, {"Puck", "Enerjik"}};
+
+    private void updateWarmLabel() {
+        String v = p.getString("warm_name", "Achird");
+        String d = v;
+        for (String[] w : WARM) if (w[0].equals(v)) d = w[0] + " – " + w[1];
+        warmLabel.setText("Sıcak ses karakteri: " + d);
+    }
+
+    private void pickWarm() {
+        String[] items = new String[WARM.length];
+        for (int i = 0; i < WARM.length; i++) items[i] = WARM[i][0] + " – " + WARM[i][1];
+        new AlertDialog.Builder(this).setTitle("Dokun, dinle")
+                .setItems(items, (d, w) -> {
+                    p.edit().putString("warm_name", WARM[w][0]).putString("warm_exhausted", "").apply();
+                    updateWarmLabel();
+                    Speaker.get(this).say("Eee gardaşım, bu ses nasıl? Beğendiysen böyle kalsın, beğenmediysen başkasını seç.");
+                })
+                .setNegativeButton("Kapat", null).show();
+    }
 
     private void updateMemLabel() {
         org.json.JSONObject m = Brain.load(this);
