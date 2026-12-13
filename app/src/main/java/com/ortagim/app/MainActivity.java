@@ -55,6 +55,8 @@ public class MainActivity extends Activity {
     private EditText input;
     private Speaker speaker;
     private FaceView face;
+    private boolean chatMode = false;
+    private final java.util.concurrent.ExecutorService brainExec = java.util.concurrent.Executors.newSingleThreadExecutor();
 
     @Override
     protected void onCreate(Bundle b) {
@@ -142,7 +144,8 @@ public class MainActivity extends Activity {
                 + "• \"WhatsApp'tan Ahmet'e yaz geliyorum\"\n"
                 + "• \"Instagram'ı aç\" / \"Annemi ara\"\n"
                 + "• \"Saat kaç\" / \"Sus\"\n"
-                + "• \"Sohbet edelim\" (sesli muhabbet)\n");
+                + "• \"Sohbet edelim\" (hafızalı muhabbet, \"görüşürüz\" ile biter)\n"
+                + "• \"Aklında tut, ...\" / \"Hakkımda ne biliyorsun\"\n");
         logScroll.addView(log);
         root.addView(logScroll, new LinearLayout.LayoutParams(-1, 0, 0.8f));
 
@@ -181,7 +184,7 @@ public class MainActivity extends Activity {
         Button remB = smallButton("Hatırlatmalar");
         remB.setOnClickListener(v -> showReminders());
         Button chatB = smallButton("Sohbet");
-        chatB.setOnClickListener(v -> startActivity(new Intent(this, ChatActivity.class)));
+        chatB.setOnClickListener(v -> { speaker.stop(); startChat(); });
         Button setB = smallButton("Ayarlar");
         setB.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         for (Button bt : new Button[]{readB, remB, chatB, setB}) row.addView(bt, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -324,6 +327,15 @@ public class MainActivity extends Activity {
 
         if (has(s, "^(sus|dur|kes|tamam sus|yeter)\\b")) { speaker.stop(); state = IDLE; return; }
 
+        if (chatMode && state == IDLE) {
+            if (has(s, "^(görüşürüz|kapat|bitti|çıkış|sohbeti (bitir|kapat)|hadi eyvallah|eyvallah)")) {
+                chatMode = false;
+                reply("Eyvallah gardaşım, görüşürüz. Ne zaman istersen buradayım.", false);
+                return;
+            }
+            if (!has(s, "hatırlat|mesajları oku|aklında tut|whats\\s?app")) { chat(raw); return; }
+        }
+
         switch (state) {
             case WAIT_REPLY_TEXT:
                 state = IDLE;
@@ -350,6 +362,22 @@ public class MainActivity extends Activity {
                 if (t.when < 0) { reply("Zamanı çıkaramadım gardaş. Mesela \"yarım saat sonra\" ya da \"saat 5'te\" de.", false); return; }
                 setReminder(t.when, pendingRemText);
                 return;
+        }
+
+        if (has(s, "aklında tut|unutma ki|bunu unutma|aklına yaz")) {
+            String f = raw.replaceAll("(?iu).*?(aklında tut|unutma ki|bunu unutma|aklına yaz)[:,]?", "").trim();
+            if (f.isEmpty()) { reply("Neyi aklımda tutayım gardaş? Mesela \"aklında tut, kızımın doğum günü 5 Mart\" de.", false); return; }
+            Brain.addFact(this, f);
+            reply("Tamamdır gardaş, aklıma kazıdım.", chatMode);
+            return;
+        }
+        if (has(s, "hakkımda ne biliyorsun|beni ne kadar tanıyorsun|neler hatırlıyorsun")) {
+            org.json.JSONArray fa = Brain.load(this).optJSONArray("facts");
+            if (fa == null || fa.length() == 0) { reply("Daha yeni tanışıyoruz gardaş, anlattıkça öğreneceğim.", false); return; }
+            StringBuilder sb = new StringBuilder("Senin hakkında bildiklerimden bazıları: ");
+            for (int i = Math.max(0, fa.length() - 6); i < fa.length(); i++) sb.append(fa.optString(i)).append(". ");
+            reply(sb.toString(), false);
+            return;
         }
 
         if (has(s, "hatırlatma(lar)?(ım)?\\s*(neler|ne var|listele|göster|var mı)") || has(s, "^hatırlatmalar")) {
@@ -385,8 +413,7 @@ public class MainActivity extends Activity {
         } else if (has(s, "\\boku\\b|mesaj(lar)?ı? (var mı|oku)|ne yazmış|ne demiş|kim yazmış")) {
             doRead();
         } else if (has(s, "sohbet|muhabbet|konuşalım|dertleş|laflayalım")) {
-            reply("Gel bakalım gardaşım, açıyorum muhabbeti.", false);
-            startActivity(new Intent(this, ChatActivity.class));
+            startChat();
         } else if (has(s, "\\bara\\b|arar mısın|aramayı")) {
             Matcher m = Pattern.compile("^(.*?)\\s*\\b(ara|arar mısın)\\b", U).matcher(s);
             String who = m.find() ? m.group(1).trim() : "";
@@ -397,6 +424,8 @@ public class MainActivity extends Activity {
             openApp(app);
         } else if (has(s, "^(merhaba|selam|naber|nasılsın|n'aber)")) {
             reply("Eyvallah gardaşım, iyiyim. Sen nasılsın? Bir işin varsa söyle, hallederiz.", false);
+        } else if (Brain.hasKey(this)) {
+            chat(raw);
         } else {
             reply("Bunu çözemedim gardaş. \"Mesajları oku\", \"cevap yaz\", \"10 dakika sonra hatırlat\" gibi söyle. Muhabbet edeceksen \"sohbet edelim\" de.", false);
         }
@@ -614,5 +643,39 @@ public class MainActivity extends Activity {
         try { startActivity(i); }
         catch (Exception e) { i.setPackage(null); try { startActivity(i); } catch (Exception e2) { reply("WhatsApp'ı açamadım gardaş.", false); return; } }
         reply(c[0] + " ile WhatsApp sohbetini açtım" + (text.isEmpty() ? "." : ", mesajı da yazdım. Gönder tuşuna sen bas.") , false);
+    }
+
+    // --- Muhabbet (hafızalı beyin) ---
+    private void startChat() {
+        if (!Brain.hasKey(this)) { noKey(); return; }
+        chatMode = true;
+        state = IDLE;
+        Brain.newTalk(this);
+        String[] hi = {"Gel bakalım gardaşım, anlat, ne var ne yok?", "Eee ortağım, napıyon? Dök içini bakalım.",
+                "He valla özledim seni gardaş. Anlat bakalım, neler oldu?"};
+        reply(hi[(int) (Math.random() * hi.length)], true);
+    }
+
+    private void chat(String text) {
+        status.setText("Düşünüyor…");
+        face.setListening(true);
+        brainExec.execute(() -> {
+            Brain.Answer a = Brain.ask(this, text);
+            runOnUiThread(() -> {
+                face.setListening(false);
+                status.setText(chatMode ? "Muhabbetteyiz. Bitirmek için \"görüşürüz\" de." : "Mikrofona bas, söyle gardaş.");
+                if (a.error == null) { reply(a.reply, chatMode); return; }
+                if ("nokey".equals(a.error)) noKey();
+                else if ("ERRKEY".equals(a.error)) reply("Gemini anahtarında sorun var gardaş. Ayarlar'dan bir kontrol et.", false);
+                else if (a.error.startsWith("ERR429")) reply("Bugünlük ücretsiz kotayı doldurduk gardaş, biraz sonra yine konuşuruz.", false);
+                else if ("net".equals(a.error)) reply("İnternet yok gibi gardaş, bağlanınca konuşuruz.", false);
+                else reply("Bir aksilik oldu gardaş, bir daha söyler misin?", chatMode);
+            });
+        });
+    }
+
+    private void noKey() {
+        reply("Muhabbet edip seni hatırlayabilmem için ücretsiz bir Gemini anahtarı lazım gardaş. Ayarlar'da nasıl alınacağı yazıyor, bir kere eklemen yeter.", false);
+        startActivity(new Intent(this, SettingsActivity.class));
     }
 }

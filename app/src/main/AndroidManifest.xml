@@ -52,7 +52,6 @@
             </intent-filter>
         </activity>
 
-        <activity android:name=".ChatActivity" android:exported="false" />
         <activity android:name=".SettingsActivity" android:exported="false" />
 
         <service

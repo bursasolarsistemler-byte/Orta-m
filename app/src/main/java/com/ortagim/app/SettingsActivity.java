@@ -11,6 +11,9 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.EditText;
+import android.text.InputType;
+import org.json.JSONArray;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -61,6 +64,47 @@ public class SettingsActivity extends Activity {
         });
         l.addView(more);
 
+        l.addView(head("Muhabbet beyni (ücretsiz)"));
+        l.addView(text("Muhabbet edip seni hatırlayabilmem için ücretsiz Google Gemini anahtarı lazım. Kart istemez, para ödemezsin.\n"
+                + "1) Aşağıdaki butona bas, Google hesabınla gir.\n"
+                + "2) \"Create API key\" (API anahtarı oluştur) de, çıkan anahtarı kopyala.\n"
+                + "3) Buraya yapıştır, Kaydet'e bas.\n"
+                + "Not: Ücretsiz katmanda Google konuşmaları ürünlerini geliştirmek için kullanabilir; çok özel bilgileri paylaşmamak iyi olur."));
+        Button getKey = new Button(this);
+        getKey.setText("Ücretsiz anahtar al (Google AI Studio)");
+        getKey.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey"))));
+        l.addView(getKey);
+        EditText key = new EditText(this);
+        key.setHint("Anahtarı buraya yapıştır");
+        key.setHintTextColor(Color.GRAY);
+        key.setTextColor(Color.WHITE);
+        key.setSingleLine(true);
+        key.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        key.setText(p.getString("gemini_key", ""));
+        l.addView(key);
+        Button saveKey = new Button(this);
+        saveKey.setText("Kaydet");
+        saveKey.setOnClickListener(v -> {
+            p.edit().putString("gemini_key", key.getText().toString().trim()).apply();
+            Speaker.get(this).say("Tamamdır gardaş, artık muhabbet edebiliriz.");
+        });
+        l.addView(saveKey);
+
+        l.addView(head("Hafıza"));
+        memLabel = text("");
+        l.addView(memLabel);
+        updateMemLabel();
+        Button showMem = new Button(this);
+        showMem.setText("Neleri hatırlıyor? (silmek için dokun)");
+        showMem.setOnClickListener(v -> showMemory());
+        l.addView(showMem);
+        Button wipe = new Button(this);
+        wipe.setText("Hafızayı tamamen sil");
+        wipe.setOnClickListener(v -> new AlertDialog.Builder(this).setMessage("Ortağım seninle ilgili her şeyi unutacak. Emin misin?")
+                .setPositiveButton("Sil", (d, w) -> { Brain.wipe(this); updateMemLabel(); })
+                .setNegativeButton("Vazgeç", null).show());
+        l.addView(wipe);
+
         l.addView(head("Mesajlar (sadece WhatsApp, Instagram, Facebook)"));
         l.addView(check("Mesaj gelince sesli haber ver", "announce", true));
         l.addView(check("Mesajın içeriğini de hemen oku", "read_content", false));
@@ -87,6 +131,34 @@ public class SettingsActivity extends Activity {
             l.addView(al);
         }
         setContentView(sv);
+    }
+
+    private TextView memLabel;
+
+    private void updateMemLabel() {
+        org.json.JSONObject m = Brain.load(this);
+        JSONArray f = m.optJSONArray("facts"), j = m.optJSONArray("jokes");
+        memLabel.setText("Hatırladığı bilgi: " + (f == null ? 0 : f.length()) + ", ortak espri: " + (j == null ? 0 : j.length())
+                + ", muhabbet sayısı: " + m.optInt("talks") + ". Hafıza sadece bu telefonda durur.");
+    }
+
+    private void showMemory() {
+        org.json.JSONObject m = Brain.load(this);
+        JSONArray f = m.optJSONArray("facts"), j = m.optJSONArray("jokes");
+        int nf = f == null ? 0 : f.length(), nj = j == null ? 0 : j.length();
+        if (nf + nj == 0) {
+            new AlertDialog.Builder(this).setMessage("Henüz bir şey hatırlamıyor. Muhabbet ettikçe öğrenecek.").setPositiveButton("Tamam", null).show();
+            return;
+        }
+        String[] items = new String[nf + nj];
+        for (int i = 0; i < nf; i++) items[i] = "• " + f.optString(i);
+        for (int i = 0; i < nj; i++) items[nf + i] = "😄 " + j.optString(i);
+        new AlertDialog.Builder(this).setTitle("Silmek istediğine dokun")
+                .setItems(items, (d, w) -> {
+                    if (w < nf) Brain.removeFact(this, "facts", w); else Brain.removeFact(this, "jokes", w - nf);
+                    updateMemLabel();
+                })
+                .setNegativeButton("Kapat", null).show();
     }
 
     private void updateVoiceLabel() {
