@@ -29,10 +29,16 @@ jobs:
           disable-animations: true
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell pm grant com.ortagim.app android.permission.RECORD_AUDIO || true
+            adb shell pm grant com.ortagim.app android.permission.READ_CONTACTS || true
+            adb shell pm grant com.ortagim.app android.permission.POST_NOTIFICATIONS || true
             adb logcat -c
             adb shell am start -W -n com.ortagim.app/.MainActivity
             sleep 12
-            adb shell input tap 540 1700 || true
+            adb exec-out screencap -p > shot1.png || true
+            adb shell input tap 540 500 || true
+            sleep 2
+            adb exec-out screencap -p > shot2.png || true
             sleep 3
             adb shell input keyevent 4 || true
             adb shell am start -n com.ortagim.app/.MainActivity --es cmd oku
@@ -45,3 +51,12 @@ jobs:
             echo "===== CRASH ====="; grep -A 40 "FATAL EXCEPTION" logcat.txt || echo "CRASH YOK"
             echo "===== ORTAGIM ====="; grep -i -E "ortagim|AndroidRuntime" logcat.txt | head -80 || true
             adb shell dumpsys activity activities | grep -i -E "ortagim|mResumedActivity" | head -10 || true
+            adb shell dumpsys activity services com.ortagim.app | grep -i -E "VoiceService|isForeground" | head -5 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ekran
+          path: |
+            shot1.png
+            shot2.png
+            logcat.txt

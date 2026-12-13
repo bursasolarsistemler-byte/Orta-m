@@ -108,10 +108,21 @@ public class SettingsActivity extends Activity {
         l.addView(head("Mesajlar (sadece WhatsApp, Instagram, Facebook)"));
         l.addView(check("Mesaj gelince sesli haber ver", "announce", true));
         l.addView(check("Mesajın içeriğini de hemen oku", "read_content", false));
-        l.addView(check("Uygulama açılınca beni dinlemeye başla", "auto_listen", true));
+        l.addView(check("Hep dinle: \"Ortağım\" deyince cevap ver", "always_listen", true));
         l.addView(text("Banka ve ödeme uygulamalarına hiçbir şekilde erişilmez, açılmaz."));
 
         l.addView(head("İzinler"));
+        Button wa = new Button(this);
+        wa.setText("WhatsApp gönder yardımcısı (sesle gönder)");
+        wa.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setMessage("Açılan listede \"Ortağım WhatsApp gönder yardımcısı\"nı bulup aç. Bu yardımcı sadece WhatsApp ekranını görür ve sadece sen \"gönder\" dediğinde Gönder tuşuna basar. Bankalara ve diğer uygulamalara erişmez.\n\nAçılmazsa önce Uygulama bilgisi > ⋮ > \"Kısıtlı ayarlara izin ver\" yap.")
+                .setPositiveButton("Ayara git", (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNegativeButton("Vazgeç", null).show());
+        l.addView(wa);
+        Button ov = new Button(this);
+        ov.setText("Diğer uygulamaların üzerinde göster");
+        ov.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()))));
+        l.addView(ov);
         Button notif = new Button(this);
         notif.setText("Bildirim erişimi (mesajları duymak için)");
         notif.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));

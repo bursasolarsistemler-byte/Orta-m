@@ -55,9 +55,11 @@ public class Speaker implements TextToSpeech.OnInitListener {
     private int seq = 0;
 
     public interface Listener { void onSpeaking(boolean on); }
-    private Listener listener;
-    public void setListener(Listener l) { listener = l; }
-    private void notifySpeaking(boolean on) { if (listener != null) listener.onSpeaking(on); }
+    private final java.util.List<Listener> listeners = new java.util.concurrent.CopyOnWriteArrayList<>();
+    public void addListener(Listener l) { if (!listeners.contains(l)) listeners.add(l); }
+    public void removeListener(Listener l) { listeners.remove(l); }
+    public boolean isSpeaking() { return busy || !queue.isEmpty(); }
+    private void notifySpeaking(boolean on) { for (Listener l : listeners) { try { l.onSpeaking(on); } catch (Exception ignored) { } } }
 
     private Speaker(Context c) {
         ctx = c;

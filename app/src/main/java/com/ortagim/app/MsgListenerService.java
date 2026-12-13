@@ -100,7 +100,7 @@ public class MsgListenerService extends NotificationListenerService {
         }
         postNotice(m, count);
         if (quietNow()) return;
-        Speaker.get(this).say(say);
+        Assistant.get(this).announce(say);
     }
 
     /** Sessiz mod veya rahatsız etmeyin açıksa konuşma. */
