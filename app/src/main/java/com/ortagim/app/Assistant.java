@@ -61,6 +61,9 @@ public class Assistant {
     private boolean followAfter = false;
     private Store.Msg pendingTarget;
     private String pendingText, pendingCallNumber, pendingRemText, pendingWaNumber, pendingWaName;
+    private String pendingLook;
+    private static final String LOOK = "(şuna|buna|şuraya|buraya|ekrana|panoya|tabelaya|kameraya|bu yazıya|şu yazıya) bak|bakar mısın|bakıver|ne görüyorsun|görüyor musun|"
+            + "\\bbu ne(dir)?\\b|\\bşu ne(dir)?\\b|kamerayla|(şunu|bunu|şurayı|burayı|yazıyı|ekranı) oku|ne yazıyor|kapı numara";
 
     private Assistant(Context c) {
         ctx = c;
@@ -139,7 +142,8 @@ public class Assistant {
     }
 
     public void command(String cmd) {
-        if ("oku".equals(cmd)) doRead();
+        if ("bak".equals(cmd)) doLook();
+        else if ("oku".equals(cmd)) doRead();
         else if ("cevapla".equals(cmd)) startReply("", null);
         else if ("sohbet".equals(cmd)) startChat();
     }
@@ -198,9 +202,13 @@ public class Assistant {
                 reply("Eyvallah gardaşım, görüşürüz. Ne zaman istersen \"Ortağım\" de, buradayım.", false);
                 return;
             }
-            if (!has(s, "hatırlat|mesajları oku|aklında tut|whats\\s?app|mesaj yaz|cevap yaz")) { chat(raw); return; }
+            if (!has(s, "hatırlat|mesajları oku|aklında tut|whats\\s?app|mesaj yaz|cevap yaz|" + LOOK)) { chat(raw); return; }
         }
 
+        if (has(s, LOOK)) {
+            look(raw);
+            return;
+        }
         if (has(s, "aklında tut|unutma ki|bunu unutma|aklına yaz")) {
             String f = raw.replaceAll("(?iu).*?(aklında tut|unutma ki|bunu unutma|aklına yaz)[:,]?", "").trim();
             if (f.isEmpty()) { reply("Neyi aklımda tutayım gardaş?", false); return; }
@@ -492,5 +500,55 @@ public class Assistant {
 
     private void noKey() {
         reply("Muhabbet edip seni hatırlayabilmem için ücretsiz bir Gemini anahtarı lazım gardaş. Ayarlar'da nasıl alınacağı yazıyor.", false);
+    }
+
+    // --- Kamerayla görme ---
+    private void look(String question) {
+        if (!Brain.hasKey(ctx)) { noKey(); return; }
+        if (ctx.checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            reply("Kameraya bakma iznim yok gardaş. Uygulamayı açıp kamera iznini ver.", false);
+            return;
+        }
+        pendingLook = question;
+        if (ui == null) {
+            Intent i = new Intent(ctx, MainActivity.class).putExtra("cmd", "bak").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            if (!startAct(i)) reply("Ekranı açamadım gardaş, uygulamayı açıp tekrar söyle.", false);
+            return;
+        }
+        doLook();
+    }
+
+    private void doLook() {
+        final String q = pendingLook == null ? "Ne görüyorsun?" : pendingLook;
+        pendingLook = null;
+        status("Bakıyorum…");
+        log("Ortağım: (kamerayla bakıyor)");
+        awakeUntil = System.currentTimeMillis() + 60000;
+        CameraShot.take(ctx, jpeg -> {
+            if (jpeg == null) { main.post(() -> { status(""); reply("Kamerayı açamadım gardaş, bir daha dene.", false); }); return; }
+            brainExec.execute(() -> {
+                Brain.Answer a = Brain.ask(ctx, q, jpeg);
+                main.post(() -> {
+                    status("");
+                    if (a.error == null) reply(a.reply, true);
+                    else if (a.error.startsWith("ERR429")) reply("Bugünlük ücretsiz kotayı doldurduk gardaş.", false);
+                    else reply("Göremedim gardaş, internet ya da anahtar sorunu olabilir.", false);
+                });
+            });
+        });
+    }
+
+    // --- Kendiliğinden ilgilenme ---
+    private static final String[] CARE = {
+            "Gardaşım, bir bardak su iç bakalım. Kuruyup gideceksin, sonra bana kim bakacak?",
+            "Ortağım, epeydir başındasın. Kalk bir gerin, omuzlarını aç, sonra devam.",
+            "Hadi koçum, bir su molası. Ben içemiyorum, bari sen iç.",
+            "Gardaş, gözlerini ekrandan bir dakika ayır, uzağa bak. Sağlık önemli.",
+            "Bak ne diyeceğim, bugün kendine iyi davranıyor musun? Bir çay koy, bir nefes al."};
+
+    public void careNudge() {
+        if (state != IDLE || chatMode || speaker.isSpeaking()) return;
+        announce(CARE[(int) (Math.random() * CARE.length)]);
+        log("Ortağım: (ilgilendi)");
     }
 }

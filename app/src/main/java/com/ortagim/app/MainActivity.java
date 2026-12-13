@@ -147,6 +147,7 @@ public class MainActivity extends Activity implements Assistant.Ui {
                 + "• WhatsApp'tan Ahmet'e yaz … → Gönder\n"
                 + "• 10 dakika sonra ilacımı hatırlat\n"
                 + "• Instagram'ı aç  • Annemi ara  • Saat kaç\n"
+                + "• Şuna bak / Bu ne / Şunu oku (kamera)\n"
                 + "• Sohbet edelim (görüşürüz ile biter)\n"
                 + "• Aklında tut, …  • Sus\n");
         logScroll.addView(log);
@@ -280,6 +281,7 @@ public class MainActivity extends Activity implements Assistant.Ui {
         need.add(Manifest.permission.RECORD_AUDIO);
         need.add(Manifest.permission.READ_CONTACTS);
         need.add(Manifest.permission.CALL_PHONE);
+        need.add(Manifest.permission.CAMERA);
         if (Build.VERSION.SDK_INT >= 33) need.add(Manifest.permission.POST_NOTIFICATIONS);
         List<String> missing = new ArrayList<>();
         for (String s : need) if (checkSelfPermission(s) != PackageManager.PERMISSION_GRANTED) missing.add(s);

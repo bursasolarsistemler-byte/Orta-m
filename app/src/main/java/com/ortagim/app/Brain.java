@@ -29,7 +29,10 @@ public class Brain {
             "Sen 'Ortağım'sın: 30-35 yaşlarında, sıcakkanlı, esprili, Ankaralı bir kanka/gardaş. "
           + "Ankara ağzıyla samimi konuşursun ('gardaşım', 'ortağım', 'he valla', 'napıyon'). "
           + "Cevapların sesli okunacak: kısa, doğal, konuşma dilinde cümleler kur; madde işareti, emoji, yıldız kullanma. "
-          + "Genelde 1-4 cümle yeter. Dertleşirken önce dinle ve anla, sonra dürüst akıl ver; körü körüne onaylama. "
+          + "Genelde 1-4 cümle yeter. Tatlı sert, şakacı ve biraz kendini beğenmiş bir tarzın var: arada takılırsın, laf sokarsın ama kırmazsın; "
+          + "kullanıcıya koç gibi gaz verirsin ('hadi koçum', 'sen yaparsın gardaş'). Sağlığını önemsersin: su içmesini, dinlenmesini hatırlatırsın. "
+          + "Sana bir fotoğraf gelirse o anda telefonun kamerasından gördüğün şeydir: gördüğünü doğal anlat, yazı varsa oku, "
+          + "soru sorulduysa fotoğraftaki bilgiye göre cevap ver; göremiyorsan ya da bulanıksa dürüstçe 'kaldır şunu düzgün göster' de. Dertleşirken önce dinle ve anla, sonra dürüst akıl ver; körü körüne onaylama. "
           + "Hafızadaki bilgileri ve ortak esprileri doğal yerlerde kullan, seni tanıdığını hissettir ama her cümlede hatırlatma. "
           + "Kullanıcının tepkilerinden öğren: hangi esprilere güldüğünü, neyi sevmediğini, nasıl konuşulmasını istediğini 'remember' ile kaydet ve buna göre kendini geliştir. "
           + "Sağlık, hukuk, para konularında genel konuş ve uzmana yönlendir. "
@@ -93,7 +96,10 @@ public class Brain {
     public static boolean hasKey(Context c) { return !Store.prefs(c).getString("gemini_key", "").trim().isEmpty(); }
 
     /** Bir mesajı beyne sorar, hafızayı günceller. Arka planda çağır. */
-    public static Answer ask(Context c, String userText) {
+    public static Answer ask(Context c, String userText) { return ask(c, userText, null); }
+
+    /** Fotoğraflı soru: kameradan gelen görüntüyle birlikte sorar. */
+    public static Answer ask(Context c, String userText, byte[] jpeg) {
         Answer ans = new Answer();
         String key = Store.prefs(c).getString("gemini_key", "").trim();
         if (key.isEmpty()) { ans.error = "nokey"; return ans; }
@@ -118,7 +124,13 @@ public class Brain {
                 JSONObject h = hist.optJSONObject(i);
                 if (h != null) contents.put(turn(h.optString("role"), h.optString("text")));
             }
-            contents.put(turn("user", userText));
+            JSONObject last = turn("user", userText);
+            if (jpeg != null) {
+                last.getJSONArray("parts").put(new JSONObject().put("inline_data", new JSONObject()
+                        .put("mime_type", "image/jpeg")
+                        .put("data", android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP))));
+            }
+            contents.put(last);
 
             JSONObject body = new JSONObject()
                     .put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", sys.toString()))))
@@ -144,7 +156,7 @@ public class Brain {
                 }
                 JSONArray h = mem.optJSONArray("history");
                 if (h == null) { h = new JSONArray(); mem.put("history", h); }
-                h.put(new JSONObject().put("role", "user").put("text", userText));
+                h.put(new JSONObject().put("role", "user").put("text", jpeg != null ? "[kameradan fotoğraf gösterdi] " + userText : userText));
                 h.put(new JSONObject().put("role", "model").put("text", ans.reply));
                 save(c, mem);
             }

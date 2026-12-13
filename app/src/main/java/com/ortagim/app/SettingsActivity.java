@@ -117,7 +117,8 @@ public class SettingsActivity extends Activity {
         l.addView(head("Mesajlar (sadece WhatsApp, Instagram, Facebook)"));
         l.addView(check("Mesaj gelince sesli haber ver", "announce", true));
         l.addView(check("Mesajın içeriğini de hemen oku", "read_content", false));
-        l.addView(check("Hep dinle: \"Ortağım\" deyince cevap ver", "always_listen", true));
+        l.addView(check("Hep dinle: \"Ortağım\" deyince cevap ver (sadece ekran açıkken)", "always_listen", true));
+        l.addView(check("Kendiliğinden ilgilensin (2 saatte bir su/mola hatırlatması)", "care", true));
         l.addView(text("Banka ve ödeme uygulamalarına hiçbir şekilde erişilmez, açılmaz."));
 
         l.addView(head("İzinler"));

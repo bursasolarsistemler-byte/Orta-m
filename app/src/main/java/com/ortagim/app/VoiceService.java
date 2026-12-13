@@ -35,6 +35,16 @@ public class VoiceService extends Service implements RecognitionListener {
     private int errors = 0;
     private Speaker.Listener spk;
     private final Runnable listenR = this::listenNow;
+    private static final long CARE_MS = 2 * 60 * 60 * 1000L;
+    private final Runnable care = new Runnable() {
+        @Override public void run() {
+            int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            if (Store.prefs(VoiceService.this).getBoolean("care", true) && canListen() && hour >= 9 && hour < 23) {
+                Assistant.get(VoiceService.this).careNudge();
+            }
+            h.postDelayed(this, CARE_MS);
+        }
+    };
 
     /** Ekran açık ve kilit açıkken dinle; kilit ekranında devre dışı. */
     private boolean canListen() {
@@ -99,6 +109,7 @@ public class VoiceService extends Service implements RecognitionListener {
         f.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screen, f);
         h.post(listenR);
+        h.postDelayed(care, CARE_MS);
     }
 
     @Override
