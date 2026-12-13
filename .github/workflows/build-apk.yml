@@ -18,11 +18,24 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: APK derle
-        run: gradle assembleDebug --no-daemon
-      - name: Ortagim.apk olarak yayınla
-        run: cp app/build/outputs/apk/debug/app-debug.apk Ortagim.apk
+        run: gradle assembleDebug --no-daemon 2>&1 | tee build.log
+      - name: Gardas.apk olarak yayınla
+        run: cp app/build/outputs/apk/debug/app-debug.apk Gardas.apk
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: Ortağım ${{ github.run_number }}
-          files: Ortagim.apk
+          tag_name: gardas-v1.0.${{ github.run_number }}
+          name: Gardaş ${{ github.run_number }}
+          make_latest: true
+          files: Gardas.apk
+      - name: Hata kaydını yaz
+        if: failure()
+        run: |
+          grep -n -E "error:|ERROR|FAILED|What went wrong" -A 6 build.log | head -150 > hata.txt || true
+          tail -60 build.log >> hata.txt || true
+          git config user.name derleyici
+          git config user.email derleyici@users.noreply.github.com
+          git checkout --orphan buildlog
+          git rm -rf --cached . > /dev/null
+          git add -f hata.txt
+          git commit -m "derleme hatası"
+          git push -f origin buildlog

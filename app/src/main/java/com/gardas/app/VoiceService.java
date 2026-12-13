@@ -1,18 +1,21 @@
-package com.ortagim.app;
+package com.gardas.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -20,8 +23,9 @@ import android.speech.SpeechRecognizer;
 import java.util.ArrayList;
 
 /**
- * Arka planda sürekli dinler. "Ortağım" duyunca asistana iletir.
- * Ortağım konuşurken kendini duymamak için dinlemeyi durdurur.
+ * Arka planda dinler (ekran açıkken, başka uygulamadayken de).
+ * Aktifken sadece "gardaş" diye seslenince cevap verir; devre dışıyken sadece "gardaş aktif ol"u bekler.
+ * Manuel tuşla kapatılınca bu servis tamamen durur, mikrofon kapanır.
  */
 public class VoiceService extends Service implements RecognitionListener {
     public static volatile boolean running = false;
@@ -30,40 +34,10 @@ public class VoiceService extends Service implements RecognitionListener {
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private SpeechRecognizer sr;
-    private boolean onDevice = false;
     private boolean listening = false;
     private int errors = 0;
     private Speaker.Listener spk;
     private final Runnable listenR = this::listenNow;
-    private static final long CARE_MS = 2 * 60 * 60 * 1000L;
-    private final Runnable care = new Runnable() {
-        @Override public void run() {
-            int hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
-            if (Store.prefs(VoiceService.this).getBoolean("care", true) && canListen() && hour >= 9 && hour < 23) {
-                Assistant.get(VoiceService.this).careNudge();
-            }
-            h.postDelayed(this, CARE_MS);
-        }
-    };
-
-    /** Ekran açık ve kilit açıkken dinle; kilit ekranında devre dışı. */
-    private boolean canListen() {
-        try {
-            android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
-            android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
-            return (pm == null || pm.isInteractive()) && (km == null || !km.isKeyguardLocked());
-        } catch (Exception e) {
-            return true;
-        }
-    }
-
-    private final android.content.BroadcastReceiver screen = new android.content.BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) {
-            String a = i.getAction();
-            if (Intent.ACTION_SCREEN_OFF.equals(a)) { pause(); Speaker.get(c).stop(); }
-            else { h.removeCallbacks(listenR); h.postDelayed(listenR, 600); }
-        }
-    };
 
     public static void start(Context c) {
         try { c.startForegroundService(new Intent(c, VoiceService.class)); } catch (Exception ignored) { }
@@ -73,22 +47,39 @@ public class VoiceService extends Service implements RecognitionListener {
         c.stopService(new Intent(c, VoiceService.class));
     }
 
+    private boolean screenOn() {
+        try {
+            PowerManager pm = getSystemService(PowerManager.class);
+            return pm == null || pm.isInteractive();
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private final BroadcastReceiver screen = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) {
+            if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) pause();
+            else { h.removeCallbacks(listenR); h.postDelayed(listenR, 600); }
+        }
+    };
+
     @Override public IBinder onBind(Intent i) { return null; }
 
     @Override
     public void onCreate() {
         super.onCreate();
         NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("listen", "Ortağım dinliyor", NotificationManager.IMPORTANCE_MIN));
-        Intent stopI = new Intent(this, VoiceService.class).setAction("stop");
+        nm.createNotificationChannel(new NotificationChannel("listen", "Gardaş dinliyor", NotificationManager.IMPORTANCE_LOW));
+        Intent open = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        Intent off = new Intent(this, VoiceService.class).setAction("off");
         Notification n = new Notification.Builder(this, "listen")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("Ortağım dinliyor")
-                .setContentText("Ekran açıkken \"Ortağım\" de, hemen cevap vereyim.")
+                .setContentTitle("Gardaş açık")
+                .setContentText("\"Gardaş\" diye seslen reis. Kapatmak için dokun.")
                 .setOngoing(true)
-                .setContentIntent(Store.cmdIntent(this, "", 30))
-                .addAction(new Notification.Action.Builder(null, "Dinlemeyi kapat",
-                        PendingIntent.getService(this, 31, stopI, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                .setContentIntent(PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .addAction(new Notification.Action.Builder(null, "Kapat",
+                        PendingIntent.getService(this, 2, off, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
                 .build();
         try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
@@ -100,22 +91,22 @@ public class VoiceService extends Service implements RecognitionListener {
         running = true;
         spk = on -> {
             if (on) pause();
-            else { h.removeCallbacks(listenR); h.postDelayed(listenR, 350); }
+            else { h.removeCallbacks(listenR); h.postDelayed(listenR, 400); }
         };
         Speaker.get(this).addListener(spk);
-        android.content.IntentFilter f = new android.content.IntentFilter();
+        IntentFilter f = new IntentFilter();
         f.addAction(Intent.ACTION_SCREEN_OFF);
         f.addAction(Intent.ACTION_SCREEN_ON);
         f.addAction(Intent.ACTION_USER_PRESENT);
         registerReceiver(screen, f);
         h.post(listenR);
-        h.postDelayed(care, CARE_MS);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && "stop".equals(intent.getAction())) {
-            Store.prefs(this).edit().putBoolean("always_listen", false).apply();
+        if (intent != null && "off".equals(intent.getAction())) {
+            G.setPower(this, false);
+            Core.get(this).say("Kapandım reis.", false);
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -124,24 +115,14 @@ public class VoiceService extends Service implements RecognitionListener {
 
     private void createRecognizer() {
         if (sr != null) { try { sr.destroy(); } catch (Exception ignored) { } sr = null; }
-        onDevice = false;
-        try {
-            if (Build.VERSION.SDK_INT >= 31 && !Store.prefs(this).getBoolean("no_ondevice", false)
-                    && SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-                sr = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-                onDevice = true;
-            }
-        } catch (Exception ignored) { sr = null; onDevice = false; }
-        if (sr == null) {
-            if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
-            sr = SpeechRecognizer.createSpeechRecognizer(this);
-        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
+        sr = SpeechRecognizer.createSpeechRecognizer(this);
         sr.setRecognitionListener(this);
     }
 
     private void listenNow() {
         if (!running || listening) return;
-        if (!canListen()) { hearing = false; return; } // kilit açılınca yeniden başlar
+        if (!screenOn()) { hearing = false; return; }
         if (Speaker.get(this).isSpeaking()) return;
         if (sr == null) createRecognizer();
         if (sr == null) { h.postDelayed(listenR, 10000); return; }
@@ -151,6 +132,7 @@ public class VoiceService extends Service implements RecognitionListener {
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "tr-TR");
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, getPackageName());
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L);
         try {
             sr.startListening(i);
             listening = true;
@@ -180,28 +162,16 @@ public class VoiceService extends Service implements RecognitionListener {
     public void onResults(Bundle b) {
         errors = 0;
         ArrayList<String> r = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-        if (r != null && !r.isEmpty()) {
-            String pick = r.get(0);
-            for (String x : r) if (x != null && x.toLowerCase(Store.TR).contains("ortağ")) { pick = x; break; }
-            final String said = pick;
-            Assistant.get(this).onHeard(said, true);
-        }
-        again(250);
+        again(300);
+        if (r != null && !r.isEmpty()) Core.get(this).heard(r);
     }
 
     @Override
     public void onError(int e) {
         listening = false;
         hearing = false;
-        if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { stopSelf(); return; }
-        if (onDevice && (e == 12 || e == 13 || e == SpeechRecognizer.ERROR_CLIENT || e == SpeechRecognizer.ERROR_SERVER)) {
-            // Telefonda çevrimdışı Türkçe yoksa Google'ın normal tanımasına geç
-            Store.prefs(this).edit().putBoolean("no_ondevice", true).apply();
-            createRecognizer();
-            again(500);
-            return;
-        }
-        if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { again(150); return; }
+        if (e == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) { G.setPower(this, false); stopSelf(); return; }
+        if (e == SpeechRecognizer.ERROR_NO_MATCH || e == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) { again(200); return; }
         errors++;
         if (e == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || e == SpeechRecognizer.ERROR_CLIENT) createRecognizer();
         again(Math.min(10000, 800L * errors));
