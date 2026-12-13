@@ -69,7 +69,7 @@ public final class SolarKB {
         return sb.toString();
     }
 
-    private static final Pattern ASK = Pattern.compile("(?U)(hata|arıza|ariza|fault|uyarı|uyari|ikaz|warning|alarm)\\w*");
+    private static final Pattern ASK = Pattern.compile("(hata|arıza|ariza|fault|uyarı|uyari|ikaz|warning|alarm)\\w*");
 
     /** "hata kodu 04", "uyarı 15", "arıza kodu sıfır dört", "bp hatası" gibi soruları cevaplar. Bulamazsa null. */
     public static String lookup(String low) {

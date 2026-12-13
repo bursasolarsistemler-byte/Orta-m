@@ -39,7 +39,7 @@ public class Core {
     private static final long WINDOW_MS = 12000;
 
     // "gardaş", "gardaşım", tanıyıcının "kardeş" diye yazdığı haller
-    static final Pattern WAKE = Pattern.compile("(?U)\\b(gardaş|gardas|gardeş|kardaş|kardas|kardeş|kardes)\\w*");
+    static final Pattern WAKE = Pattern.compile("\\b(gardaş|gardas|gardeş|kardaş|kardas|kardeş|kardes)\\w*");
 
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -206,7 +206,7 @@ public class Core {
             offered = null;
             if (startsAny(c, "yaz ", "de ki ", "şunu yaz ", "cevap yaz ", "söyle ")) {
                 replyTarget = o;
-                askConfirm(cmd.replaceFirst("(?iu)^(şunu yaz|cevap yaz|yaz|de ki|söyle)\\s*", ""), voice);
+                askConfirm(cmd.replaceFirst("(?i)^(şunu yaz|cevap yaz|yaz|de ki|söyle)\\s*", ""), voice);
                 return;
             }
             if (yes(c)) { replyTarget = o; waitDictation = true; say("Söyle reis, ne yazayım?", voice); return; }
@@ -244,7 +244,7 @@ public class Core {
         // ---- Hafıza ----
         if (c.endsWith("unutma") || c.contains("bunu unutma") || c.contains("şunu unutma") || c.contains("aklında tut")
                 || c.contains("hafızana") || c.startsWith("hatırla ")) {
-            String fact = cmd.replaceAll("(?iu)(bunu|şunu)?\\s*(unutma|aklında tut|hafızana (al|yaz|kaydet))\\s*", " ").replaceAll("^(?iu)hatırla\\s+", "").trim();
+            String fact = cmd.replaceAll("(?i)(bunu|şunu)?\\s*(unutma|aklında tut|hafızana (al|yaz|kaydet))\\s*", " ").replaceAll("^(?i)hatırla\\s+", "").trim();
             if (fact.length() < 3) fact = cmd;
             Brain.addFact(ctx, fact);
             say("Tamam reis, hafızama yazdım, unutmam.", voice);
@@ -258,8 +258,8 @@ public class Core {
         }
         int ri = indexAny(c, "cevap yaz", "cevap ver", "cevap gönder", "cevap at", "yanıt yaz", "yanıt ver", "geri yaz", "cevabı yaz");
         if (ri >= 0) {
-            String name = c.substring(0, ri).replaceAll("(?U)\\b(whatsapp|vatsap|tan|dan|'tan|'dan)\\b", " ").trim();
-            name = name.replaceAll("(?U)['’]?(ye|ya|e|a|ne|na)$", "").trim();
+            String name = c.substring(0, ri).replaceAll("\\b(whatsapp|vatsap|tan|dan|'tan|'dan)\\b", " ").trim();
+            name = name.replaceAll("['’]?(ye|ya|e|a|ne|na)$", "").trim();
             String text = cmd.substring(Math.min(cmd.length(), ri + keyLen(c, ri))).replaceAll("^[:,\\s]+", "").trim();
             G.Msg target = name.isEmpty() ? G.lastMsg() : G.findSender(name);
             if (target == null) target = G.lastMsg();
@@ -388,7 +388,7 @@ public class Core {
 
     private void whatsappNew(String cmd, String c, boolean voice) {
         // "whatsapp'tan ahmet'e yaz yarın geliyorum"
-        Matcher m = Pattern.compile("(?U)(?:whatsapp|vatsap)\\S*\\s+(.+?)['’]?(?:ye|ya|e|a|ne|na)\\s+(?:yaz|gönder|at|de ki|söyle)\\s*(.*)$").matcher(c);
+        Matcher m = Pattern.compile("(?:whatsapp|vatsap)\\S*\\s+(.+?)['’]?(?:ye|ya|e|a|ne|na)\\s+(?:yaz|gönder|at|de ki|söyle)\\s*(.*)$").matcher(c);
         String name = null, text = null;
         if (m.find()) {
             name = m.group(1).trim();

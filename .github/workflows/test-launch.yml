@@ -37,9 +37,23 @@ jobs:
             adb shell am start -W -n com.gardas.app/.MainActivity
             sleep 10
             adb exec-out screencap -p > shot1.png || true
-            adb shell input tap 300 1500 || true
-            sleep 4
+            SZ=$(adb shell wm size | tail -1 | awk '{print $3}'); W=${SZ%x*}; H=${SZ#*x}; echo "ekran $W x $H"
+            adb shell input tap $((W*35/100)) $((H-90)) || true
+            sleep 2
+            adb shell input text "gardas%snot%sal%sinverteri%skontrol%set" || true
+            adb shell input keyevent 66 || true
+            sleep 3
+            adb shell input text "hata%skodu%s04%sne%sdemek" || true
+            adb shell input keyevent 66 || true
+            sleep 3
+            adb shell input text "gardas%sdevre%sdisi%sol" || true
+            adb shell input keyevent 66 || true
+            sleep 3
+            adb shell input keyevent 4 || true
+            sleep 2
             adb exec-out screencap -p > shot2.png || true
+            adb shell run-as com.gardas.app cat files/notes.json > notes.txt || true
+            adb shell run-as com.gardas.app cat files/chat.json > chat.txt || true
             adb logcat -d > logcat.txt || true
             echo "===== CRASH =====" > test.txt; grep -A 40 "FATAL EXCEPTION" logcat.txt >> test.txt || echo "CRASH YOK" >> test.txt
             adb shell dumpsys activity activities | grep -i -E "gardas|mResumedActivity" | head -10 >> test.txt || true
@@ -52,6 +66,6 @@ jobs:
           git config user.email testci@users.noreply.github.com
           git checkout --orphan testlog
           git rm -rf --cached . > /dev/null
-          git add -f test.txt shot1.png shot2.png 2>/dev/null || git add -f test.txt
+          git add -f test.txt shot1.png shot2.png notes.txt chat.txt 2>/dev/null || git add -f test.txt
           git commit -m "test sonucu"
           git push -f origin testlog
