@@ -92,7 +92,7 @@ public class Reminders {
         public String text = "";
     }
 
-    private static final int U = Pattern.UNICODE_CHARACTER_CLASS | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final int U = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     private static final String[][] NUMS = {
             {"yarım saat", "30 dakika"}, {"çeyrek saat", "15 dakika"}, {"bir buçuk saat", "90 dakika"},
             {"bir", "1"}, {"iki", "2"}, {"üç", "3"}, {"dört", "4"}, {"beş", "5"}, {"altı", "6"},

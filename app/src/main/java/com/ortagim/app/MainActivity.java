@@ -41,7 +41,7 @@ public class MainActivity extends Activity {
     private static final int REQ_SPEECH = 1, REQ_PERMS = 2;
     private static final int ORANGE = Color.parseColor("#00C853");
     private static final int GREEN = Color.parseColor("#3DFF8A");
-    private static final int U = Pattern.UNICODE_CHARACTER_CLASS | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+    private static final int U = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
 
     // Konuşma durumu
     private static final int IDLE = 0, WAIT_REPLY_TEXT = 1, WAIT_SEND_OK = 2, WAIT_REM_TIME = 3, WAIT_CALL_OK = 4;
