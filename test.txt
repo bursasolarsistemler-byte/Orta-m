@@ -1,0 +1,13 @@
+===== CRASH =====
+CRASH YOK
+kutu: 112 605
+  * Task{186c206 #8 type=standard A=10192:com.gardas.app U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+    topResumedActivity=ActivityRecord{d18e0eb u0 com.gardas.app/.MainActivity t8}
+    * Hist  #0: ActivityRecord{d18e0eb u0 com.gardas.app/.MainActivity t8}
+      packageName=com.gardas.app processName=com.gardas.app
+      app=ProcessRecord{f4fbb66 2614:com.gardas.app/u0a192}
+      Intent { flg=0x10000000 cmp=com.gardas.app/.MainActivity }
+      rootOfTask=true task=Task{186c206 #8 type=standard A=10192:com.gardas.app}
+      taskAffinity=10192:com.gardas.app
+      mActivityComponent=com.gardas.app/.MainActivity
+      baseDir=/data/app/~~7jWNVRRHKZOkt40yLZyfPg==/com.gardas.app-qh_NZq1VItDVuULpctsdwA==/base.apk
