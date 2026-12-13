@@ -30,34 +30,7 @@ jobs:
           target: google_apis
           disable-animations: true
           script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant com.gardas.app android.permission.RECORD_AUDIO || true
-            adb shell pm grant com.gardas.app android.permission.POST_NOTIFICATIONS || true
-            adb logcat -c
-            adb shell am start -W -n com.gardas.app/.MainActivity
-            sleep 10
-            adb exec-out screencap -p > shot1.png || true
-            SZ=$(adb shell wm size | tail -1 | awk '{print $3}'); W=${SZ%x*}; H=${SZ#*x}; echo "ekran $W x $H"
-            adb shell input tap $((W*35/100)) $((H-90)) || true
-            sleep 2
-            adb shell input text "gardas%snot%sal%sinverteri%skontrol%set" || true
-            adb shell input keyevent 66 || true
-            sleep 3
-            adb shell input text "hata%skodu%s04%sne%sdemek" || true
-            adb shell input keyevent 66 || true
-            sleep 3
-            adb shell input text "gardas%sdevre%sdisi%sol" || true
-            adb shell input keyevent 66 || true
-            sleep 3
-            adb shell input keyevent 4 || true
-            sleep 2
-            adb exec-out screencap -p > shot2.png || true
-            adb shell run-as com.gardas.app cat files/notes.json > notes.txt || true
-            adb shell run-as com.gardas.app cat files/chat.json > chat.txt || true
-            adb logcat -d > logcat.txt || true
-            echo "===== CRASH =====" > test.txt; grep -A 40 "FATAL EXCEPTION" logcat.txt >> test.txt || echo "CRASH YOK" >> test.txt
-            adb shell dumpsys activity activities | grep -i -E "gardas|mResumedActivity" | head -10 >> test.txt || true
-            adb shell dumpsys activity services com.gardas.app | grep -i -E "VoiceService|isForeground" | head -5 >> test.txt || true
+            bash .github/emu-test.sh
       - name: Test sonucunu yaz
         if: always()
         run: |

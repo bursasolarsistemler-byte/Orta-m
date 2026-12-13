@@ -269,20 +269,20 @@ public class MainActivity extends Activity implements Core.Ui {
     public void onState() {
         boolean on = G.power(this), act = G.active(this);
         if (!on) {
-            power.setText("○ KAPALI — açmak için dokun");
+            power.setText("○ KAPALI");
             power.setTextColor(GRAY);
             power.setBackground(round(0xFF101414, 0xFF3A4444));
-            status.setText("Mikrofon kapalı. Yazarak ya da Konuş tuşuyla yine konuşabilirsin.");
+            status.setText("Kapalıyım, mikrofon kapalı. Açmak için KAPALI tuşuna bas. Yazarak da konuşabilirsin.");
         } else if (!act) {
-            power.setText("◐ DEVRE DIŞI — kapatmak için dokun");
+            power.setText("◐ DEVRE DIŞI");
             power.setTextColor(0xFF6FA8FF);
             power.setBackground(round(0xFF0A1424, 0xFF2F7BDB));
-            status.setText("Uykudayım reis. \"Gardaş aktif ol\" de, uyanırım.");
+            status.setText("Uykudayım reis. \"Gardaş aktif ol\" de uyanırım. Tamamen kapatmak için tuşa bas.");
         } else {
-            power.setText("● AKTİF — kapatmak için dokun");
+            power.setText("● AKTİF");
             power.setTextColor(GREEN);
             power.setBackground(round(0xFF071A08, GREEN));
-            status.setText(Core.get(this).thinking ? "Düşünüyorum reis..." : "Dinliyorum. \"Gardaş\" diye seslen reis.");
+            status.setText(Core.get(this).thinking ? "Düşünüyorum reis..." : "Dinliyorum. \"Gardaş\" diye seslen. Kapatmak için tuşa bas.");
         }
     }
 
