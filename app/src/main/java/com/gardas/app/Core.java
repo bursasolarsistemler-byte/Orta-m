@@ -54,6 +54,7 @@ public class Core {
     private boolean waitDictation;   // "ne yazayım reis?" dedi
     private G.Msg offered;           // "cevap yazayım mı?" diye sordu
     private boolean waitNote;        // "ne not alayım?" dedi
+    private boolean docOffer;        // "okuyayım mı, analiz mi edeyim?" diye sordu
 
     private Core(Context c) {
         ctx = c;
@@ -124,14 +125,14 @@ public class Core {
             clearPending();
             G.setActive(ctx, false);
             windowUntil = 0;
-            say("Tamam reis, devre dışı kaldım. Lazım olunca gardaş aktif ol de, ya da tuşa bas.", voice);
+            say("Tamam reis, devre dışı kaldım gari. Lazım olunca gardaş aktif ol de, ya da tuşa bas.", voice);
             state();
             return;
         }
         if (isActivate(low, wake) && (!active || (addressed && words <= 3))) {
             log(ME, raw);
             G.setActive(ctx, true);
-            say("Emret reis, aktif oldum. Buradayım.", voice);
+            say("Emret reis, aktif oldum. Buradayım he, napıyon?", voice);
             state();
             return;
         }
@@ -166,7 +167,7 @@ public class Core {
     }
 
     private void clearPending() {
-        replyTarget = null; replyText = null; waitDictation = false; offered = null; waitNote = false;
+        replyTarget = null; replyText = null; waitDictation = false; offered = null; waitNote = false; docOffer = false;
     }
 
     // ------------------------------------------------------------------
@@ -197,7 +198,7 @@ public class Core {
             waitNote = false;
             if (no(c)) { say("Peki reis.", voice); return; }
             G.addNote(ctx, cmd);
-            say("Not aldım reis.", voice);
+            say("Not aldım reis, tamamdır.", voice);
             return;
         }
         // 4) "Cevap yazayım mı?" teklifine cevap
@@ -213,7 +214,12 @@ public class Core {
             if (no(c)) { say("Tamam reis.", voice); return; }
         }
 
-        if (c.isEmpty()) { say("Buyur reis, dinliyorum.", voice); return; }
+        if (c.isEmpty()) { say("Buyur reis, dinliyom seni.", voice); return; }
+
+        if (c.equals("sus") || c.equals("dur") || c.startsWith("sus ") || c.contains("okumayı bırak") || c.contains("sesini kes")) {
+            Speaker.get(ctx).stop();
+            return;
+        }
 
         // ---- Notlar ----
         int ni = indexAny(c, "not al", "not et", "not tut", "not yaz", "şunu not", "kaydet şunu", "bunu kaydet");
@@ -249,6 +255,27 @@ public class Core {
             Brain.addFact(ctx, fact);
             say("Tamam reis, hafızama yazdım, unutmam.", voice);
             return;
+        }
+
+        // ---- PDF belge ----
+        if (Brain.hasDoc(ctx)) {
+            if (c.startsWith("belge: ")) { docOffer = false; doc(Brain.DOC_ASK, cmd.substring(7).trim(), voice); return; }
+            boolean docWord = c.contains("pdf") || c.contains("belge") || c.contains("dosya") || c.contains("evrak")
+                    || c.contains("sözleşme") || c.contains("fatura") || c.contains("sayfa") || c.contains("rapor") || c.contains("teklif");
+            if (docWord && (c.contains("kapat") || c.contains("unut") || c.contains("kaldır"))) {
+                docOffer = false;
+                Brain.clearDoc(ctx);
+                say("Tamam reis, belgeyi kaldırdım.", voice);
+                return;
+            }
+            if (docOffer || docWord) {
+                boolean offer = docOffer;
+                docOffer = false;
+                if (c.contains("analiz") || c.contains("özet") || c.contains("incele") || (offer && yes(c))) { doc(Brain.DOC_ANALYZE, null, voice); return; }
+                if ((c.contains("oku") && !c.contains("mesaj")) || c.contains("baştan")) { doc(Brain.DOC_READ, null, voice); return; }
+                if (offer && no(c)) { say("Peki reis, lazım olunca belgeden ne istersen sor.", voice); return; }
+                if (docWord || offer) { doc(Brain.DOC_ASK, cmd, voice); return; }
+            }
         }
 
         // ---- WhatsApp ----
@@ -306,10 +333,40 @@ public class Core {
         });
     }
 
+    /** MainActivity PDF yükleyince çağırır. */
+    public void pdfLoaded(String name) {
+        clearPending();
+        docOffer = true;
+        say("Reis, " + name + " dosyasını aldım. Baştan sona okuyayım mı, yoksa özetleyip analiz mi edeyim? İçinden ne sorarsan da cevaplarım.");
+    }
+
+    public void doc(int mode, String question, boolean voice) {
+        thinking = true;
+        state();
+        if (mode == Brain.DOC_READ) say("Tamam reis, belgeyi açıyom, bi dakka. Durdurmak için yüze ya da Sus tuşuna dokun.", voice);
+        else if (mode == Brain.DOC_ANALYZE) say("Bi bakıvereyim reis, inceliyom.", voice);
+        bg.execute(() -> {
+            Brain.Answer a = Brain.askDoc(ctx, mode, question);
+            main.post(() -> {
+                thinking = false;
+                if (a.reply == null) say(errorText(a.error), voice);
+                else if (mode == Brain.DOC_READ) {
+                    if (voice) {
+                        log(BOT, a.reply.length() > 700 ? a.reply.substring(0, 700) + " …(devamı sesli okunuyor)" : a.reply);
+                        Speaker.get(ctx).say(a.reply);
+                    } else log(BOT, a.reply);
+                } else say(a.reply, voice);
+                state();
+            });
+        });
+    }
+
     private static String errorText(String e) {
         if ("nokey".equals(e)) return "Reis, beynimi çalıştırmak için Ayarlar'a ücretsiz Gemini anahtarını girmen lazım. Notlar, mesajlar ve hata kodları anahtarsız da çalışıyor.";
         if ("ERRKEY".equals(e)) return "Reis, Gemini anahtarı hatalı görünüyor. Ayarlardan bir kontrol et.";
         if ("ERR429".equals(e)) return "Reis, ücretsiz kotamız doldu, biraz sonra tekrar sor.";
+        if ("nodoc".equals(e)) return "Reis, yüklü bir PDF yok. PDF tuşuna basıp dosyayı seç.";
+        if ("big".equals(e)) return "Reis, bu dosya telefona ağır geldi. Daha küçük bir PDF dene.";
         if ("net".equals(e)) return "Reis, internete ulaşamadım. Bağlantıya bir bak.";
         return "Reis, bir aksilik oldu, bir daha söyler misin?";
     }

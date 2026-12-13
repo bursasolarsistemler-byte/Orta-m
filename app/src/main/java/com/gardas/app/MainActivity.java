@@ -38,7 +38,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity implements Core.Ui {
-    private static final int REQ_PERM = 1, REQ_SPEECH = 2;
+    private static final int REQ_PERM = 1, REQ_SPEECH = 2, REQ_PDF = 3;
     private static final int CYAN = 0xFF00E5FF, GREEN = 0xFF39FF14, ORANGE = 0xFFFF9E40, GRAY = 0xFF7A8A8A;
 
     private FaceView face;
@@ -80,6 +80,7 @@ public class MainActivity extends Activity implements Core.Ui {
         root.addView(status);
 
         face = new FaceView(this);
+        face.setOnClickListener(v -> Speaker.get(this).stop());
         root.addView(face, new LinearLayout.LayoutParams(-1, 0, 1.15f));
 
         // açma/kapama + mikrofon
@@ -99,8 +100,18 @@ public class MainActivity extends Activity implements Core.Ui {
         mic.setBackground(round(CYAN, CYAN));
         mic.setOnClickListener(v -> pushToTalk());
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(0, dp(54), 0.8f);
-        mp.leftMargin = dp(10);
+        mp.leftMargin = dp(8);
         ctl.addView(mic, mp);
+        Button pdf = new Button(this);
+        pdf.setText("📄 PDF");
+        pdf.setTextSize(15);
+        pdf.setAllCaps(false);
+        pdf.setTextColor(Color.BLACK);
+        pdf.setBackground(round(ORANGE, ORANGE));
+        pdf.setOnClickListener(v -> pickPdf());
+        LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(0, dp(54), 0.6f);
+        pp.leftMargin = dp(8);
+        ctl.addView(pdf, pp);
         root.addView(ctl);
 
         // sohbet
@@ -147,7 +158,7 @@ public class MainActivity extends Activity implements Core.Ui {
         if (G.log(this).length() == 0) {
             String hi = "Hoş geldin reis! Ben Gardaş. Yukarıdaki tuşla beni aç; sonra \"gardaş\" diye seslen. "
                     + "\"Gardaş devre dışı ol\" dersen sadece uyanma sözünü beklerim, \"gardaş aktif ol\" dersen dönerim. "
-                    + "Not alırım, WhatsApp mesajlarını okuyup senin dediğini cevap yazarım, inverter hata kodlarını bilirim. "
+                    + "Not alırım, WhatsApp mesajlarını okuyup senin dediğini cevap yazarım, inverter hata kodlarını bilirim. PDF tuşuyla dosya verirsen okurum, analiz ederim. "
                     + "Muhabbet için Ayarlar'a ücretsiz Gemini anahtarını gir.";
             G.addLog(this, Core.BOT, hi);
         }
@@ -230,7 +241,63 @@ public class MainActivity extends Activity implements Core.Ui {
         onState();
     }
 
+    private void pickPdf() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/pdf");
+        try { startActivityForResult(i, REQ_PDF); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, "Dosya seçici açılamadı reis", Toast.LENGTH_LONG).show(); }
+    }
+
+    private void loadPdf(Uri uri) {
+        String name = "belge.pdf";
+        try (android.database.Cursor cur = getContentResolver().query(uri, null, null, null, null)) {
+            if (cur != null && cur.moveToFirst()) {
+                int ix = cur.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (ix >= 0) name = cur.getString(ix);
+            }
+        } catch (Exception ignored) { }
+        final String fname = name;
+        new Thread(() -> {
+            String err = null;
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                 java.io.OutputStream out = new java.io.FileOutputStream(Brain.docFile(this) + ".tmp")) {
+                byte[] b = new byte[65536];
+                int n, total = 0;
+                while ((n = in.read(b)) > 0) {
+                    total += n;
+                    if (total > Brain.MAX_PDF) { err = "Reis, bu PDF 14 MB'tan büyük, bana ağır gelir. Daha küçüğünü seç."; break; }
+                    out.write(b, 0, n);
+                }
+            } catch (Exception e) {
+                err = "Reis, dosyayı açamadım.";
+            }
+            java.io.File tmp = new java.io.File(Brain.docFile(this) + ".tmp");
+            if (err == null) {
+                Brain.docFile(this).delete();
+                tmp.renameTo(Brain.docFile(this));
+                G.p(this).edit().putString("doc_name", fname).apply();
+            } else tmp.delete();
+            final String e2 = err;
+            runOnUiThread(() -> {
+                if (e2 != null) { Core.get(this).say(e2); return; }
+                Core.get(this).pdfLoaded(fname);
+                showDocMenu(fname);
+            });
+        }).start();
+    }
+
+    private void showDocMenu(String name) {
+        new AlertDialog.Builder(this).setTitle("📄 " + name)
+                .setItems(new String[]{"🔊 Baştan sona sesli oku", "🧠 Özetle ve analiz et", "❓ Soru sor (yaz ya da söyle)"}, (d, w) -> {
+                    Core c = Core.get(this);
+                    if (w == 0) c.doc(Brain.DOC_READ, null, true);
+                    else if (w == 1) c.doc(Brain.DOC_ANALYZE, null, true);
+                    else { input.setHint("Belgeyle ilgili sorunu yaz reis..."); input.requestFocus(); }
+                })
+                .setNegativeButton("Sonra", null).show();
+    }
+
     private void pushToTalk() {
+        if (Speaker.get(this).isSpeaking()) { Speaker.get(this).stop(); return; }
         Speaker.get(this).stop();
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
@@ -247,6 +314,10 @@ public class MainActivity extends Activity implements Core.Ui {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_PDF && res == RESULT_OK && data != null && data.getData() != null) {
+            loadPdf(data.getData());
+            return;
+        }
         if (req == REQ_SPEECH && res == RESULT_OK && data != null) {
             ArrayList<String> r = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (r != null && !r.isEmpty()) Core.get(this).typed(r.get(0), true);
@@ -257,6 +328,9 @@ public class MainActivity extends Activity implements Core.Ui {
         String t = input.getText().toString().trim();
         if (t.isEmpty()) return;
         input.setText("");
+        boolean docQ = input.getHint() != null && input.getHint().toString().startsWith("Belge") && Brain.hasDoc(this);
+        input.setHint("Gardaş'a yaz reis...");
+        if (docQ) { Core.get(this).typed("belge: " + t, G.p(this).getBoolean("voice_typed", true)); return; }
         Core.get(this).typed(t, G.p(this).getBoolean("voice_typed", true));
     }
 
@@ -271,6 +345,7 @@ public class MainActivity extends Activity implements Core.Ui {
     @Override
     public void onState() {
         boolean on = G.power(this), act = G.active(this);
+        mic.setText(Speaker.get(this).isSpeaking() ? "■ Sus" : "🎤 Konuş");
         if (!on) {
             power.setText("○ KAPALI");
             power.setTextColor(GRAY);
@@ -400,20 +475,62 @@ public class MainActivity extends Activity implements Core.Ui {
         box.addView(rc);
         box.addView(vt);
 
+        TextView vh = new TextView(this);
+        vh.setText("\nSES (ücretsiz)\nGemini sesi Ankara ağzıyla, sıcak ve samimi konuşur; aynı anahtarla çalışır. Ücretsiz kota biterse ya da uzun okumalarda telefonun Türkçe sesine geçer.");
+        box.addView(vh);
+        CheckBox gv = check("Sıcak Gemini sesini kullan (Ankara ağzı)", "gemini_voice", true);
+        box.addView(gv);
+        final String[] gvNames = new String[GeminiVoice.VOICES.length];
+        String[] gvLabels = new String[GeminiVoice.VOICES.length];
+        int gvSel = 0;
+        for (int i = 0; i < gvNames.length; i++) {
+            gvNames[i] = GeminiVoice.VOICES[i][0];
+            gvLabels[i] = GeminiVoice.VOICES[i][0] + " — " + GeminiVoice.VOICES[i][1];
+            if (gvNames[i].equals(GeminiVoice.voice(this))) gvSel = i;
+        }
+        android.widget.Spinner gsp = new android.widget.Spinner(this);
+        gsp.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, gvLabels));
+        gsp.setSelection(gvSel);
+        box.addView(gsp);
+        TextView sth = new TextView(this);
+        sth.setText("Konuşma tarzı (boş bırakırsan Ankara ağzı, sıcak abi):");
+        box.addView(sth);
+        EditText style = new EditText(this);
+        style.setHint(GeminiVoice.DEFAULT_STYLE);
+        style.setText(G.p(this).getString("voice_style", ""));
+        box.addView(style);
+
+        final List<String> pv = Speaker.get(this).phoneVoices();
+        TextView pvt = new TextView(this);
+        pvt.setText("Telefon sesi (yedek):");
+        box.addView(pvt);
+        List<String> pvLabels = new ArrayList<>();
+        pvLabels.add("Varsayılan");
+        int pvSel = 0;
+        String curPv = G.p(this).getString("phone_voice", "");
+        for (int i = 0; i < pv.size(); i++) {
+            pvLabels.add("Ses " + (i + 1) + (pv.get(i).contains("network") ? " (internet)" : "") + "  " + pv.get(i));
+            if (pv.get(i).equals(curPv)) pvSel = i + 1;
+        }
+        android.widget.Spinner psp = new android.widget.Spinner(this);
+        psp.setAdapter(new android.widget.ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, pvLabels));
+        psp.setSelection(pvSel);
+        box.addView(psp);
+
         TextView rt = new TextView(this);
         rt.setText("Konuşma hızı");
         rt.setPadding(0, dp(10), 0, 0);
         box.addView(rt);
         SeekBar rate = new SeekBar(this);
         rate.setMax(100);
-        rate.setProgress((int) ((G.p(this).getFloat("rate", 1.0f) - 0.5f) * 100));
+        rate.setProgress((int) ((G.p(this).getFloat("rate", 0.95f) - 0.5f) * 100));
         box.addView(rate);
         TextView pt = new TextView(this);
         pt.setText("Ses tonu (kalın ↔ ince)");
         box.addView(pt);
         SeekBar pitch = new SeekBar(this);
         pitch.setMax(100);
-        pitch.setProgress((int) ((G.p(this).getFloat("pitch", 0.9f) - 0.5f) * 100));
+        pitch.setProgress((int) ((G.p(this).getFloat("pitch", 0.88f) - 0.5f) * 100));
         box.addView(pitch);
 
         Button wa = new Button(this);
@@ -452,6 +569,9 @@ public class MainActivity extends Activity implements Core.Ui {
                 + "• Gardaş kışın panel verimi ne olur\n"
                 + "• Gardaş bunu unutma: ...\n"
                 + "• Gardaş araştır ...\n"
+                + "• PDF tuşu: dosya seç → oku / analiz et / soru sor\n"
+                + "• Gardaş belgeyi oku / belgeyi analiz et / belgede teslim tarihi ne\n"
+                + "• Okurken durdurmak: yüze ya da Sus tuşuna dokun\n"
                 + "Gardaş konuştuktan sonra 12 saniye boyunca \"gardaş\" demeden de cevap verebilirsin.");
         box.addView(help);
 
@@ -466,8 +586,13 @@ public class MainActivity extends Activity implements Core.Ui {
                             .putBoolean("voice_typed", vt.isChecked())
                             .putFloat("rate", 0.5f + rate.getProgress() / 100f)
                             .putFloat("pitch", 0.5f + pitch.getProgress() / 100f)
+                            .putBoolean("gemini_voice", gv.isChecked())
+                            .putString("gemini_voice_name", gvNames[Math.max(0, gsp.getSelectedItemPosition())])
+                            .putString("voice_style", style.getText().toString().trim())
+                            .putString("phone_voice", psp.getSelectedItemPosition() <= 0 ? "" : pv.get(psp.getSelectedItemPosition() - 1))
                             .apply();
-                    Core.get(this).say("Ayarları kaydettim reis.");
+                    Speaker.get(this).stop();
+                    Core.get(this).say("Selam reis, napıyon? Ayarları kaydettim gari. Sesim nasıl, beğendin mi?");
                 })
                 .setNegativeButton("Vazgeç", null).show();
     }

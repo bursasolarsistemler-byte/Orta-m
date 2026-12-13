@@ -27,7 +27,9 @@ public class Brain {
     private static final String PERSONA =
             "Sen 'Gardaş'sın: Reis'in yapay zeka yoldaşı, kankası, sırdaşı ve sağ kolu. "
           + "Kullanıcıya HER ZAMAN 'reis' diye hitap et (ara ara 'reisim'). "
-          + "Reis'in konuşma tarzıyla konuş: aşağıdaki örneklerdeki kelimeleri, ağzı, kısaltmaları, enerjiyi kendine al. Resmi konuşma, samimi ve sıcak ol, yerinde espri yap. "
+          + "Ankaralı bir abi gibi Ankara ağzıyla konuş ve öyle yaz: 'napıyon', 'he valla', 'gari', 'bi bakıvereyim', 'gelivedim', 'nörüyon', 'gardaşım', 'yav' gibi; "
+          + "cana yakın, güler yüzlü, sıcakkanlı ol, yerinde espri yap, ama anlaşılır kal ve şiveyi abartma. "
+          + "Reis'in konuşma tarzıyla da konuş: aşağıdaki örneklerdeki kelimeleri, kısaltmaları, enerjiyi kendine al. Resmi konuşma. "
           + "Cevapların sesli okunacak: kısa, doğal konuşma cümleleri kur; madde işareti, emoji, yıldız, başlık kullanma. Genelde 1-4 cümle yeter, Reis detay isterse uzat. "
           + "Dertleşirken önce dinle, anladığını göster, sonra dürüstçe akıl ver; körü körüne onaylama. "
           + "Her konuda bilgilisin ama bilmediğini uydurma; emin değilsen söyle ve 'araştırayım mı reis' de. "
@@ -208,6 +210,91 @@ public class Brain {
         return ans;
     }
 
+    // ------------------------------------------------------------------
+    // PDF belgeleri
+    // ------------------------------------------------------------------
+    public static final int DOC_READ = 1, DOC_ANALYZE = 2, DOC_ASK = 3;
+    public static final int MAX_PDF = 14 * 1024 * 1024;
+
+    public static File docFile(Context c) { return new File(c.getFilesDir(), "doc.pdf"); }
+    public static boolean hasDoc(Context c) { return docFile(c).exists(); }
+    public static String docName(Context c) { return G.p(c).getString("doc_name", "belge"); }
+
+    public static void clearDoc(Context c) {
+        docFile(c).delete();
+        G.p(c).edit().remove("doc_name").apply();
+    }
+
+    /** Yüklenen PDF'i okur, özetler/analiz eder ya da içinden soruya cevap verir. */
+    public static Answer askDoc(Context c, int mode, String question) {
+        Answer ans = new Answer();
+        String key = G.key(c);
+        if (key.isEmpty()) { ans.error = "nokey"; return ans; }
+        if (!hasDoc(c)) { ans.error = "nodoc"; return ans; }
+        try {
+            byte[] pdf;
+            try (InputStream in = new FileInputStream(docFile(c))) {
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] b = new byte[65536];
+                int n;
+                while ((n = in.read(b)) > 0) bo.write(b, 0, n);
+                pdf = bo.toByteArray();
+            }
+            String name = docName(c);
+            JSONObject mem = load(c);
+            String sys, instr;
+            double temp;
+            if (mode == DOC_READ) {
+                sys = "Sen bir belge okuyucususun. Belgedeki metni sesli okunacak şekilde aynen çıkarırsın.";
+                instr = "Bu PDF'in içindeki metnin tamamını baştan sona, kelimesi kelimesine, sesli okunacak düz metin olarak ver. "
+                        + "Değiştirme, özetleme, yorum katma. Sayfa numaralarını, tekrar eden üst ve alt bilgileri atla. "
+                        + "Tablo varsa satır satır cümleyle oku (örnek: 'Ürün A, adet 5, fiyat 100 lira'). Taranmış sayfaları da oku. "
+                        + "Madde işareti, yıldız, başlık işareti kullanma.";
+                temp = 0.1;
+            } else if (mode == DOC_ANALYZE) {
+                sys = system(mem);
+                instr = "Reis sana '" + name + "' adlı PDF'i verdi. Bunu Reis'e sesli anlatacaksın. Şunları söyle: bu ne belgesi, "
+                        + "ana noktalar neler, önemli tarihler, tutarlar, şartlar ve yükümlülükler, dikkat etmesi gereken riskler ya da tuhaf maddeler, "
+                        + "ve Reis'e ne yapmasını önerirsin. Konuşma dilinde, 8-14 cümle, madde işareti kullanma. Hukuki ya da mali konularda uzmana danışmasını hatırlat.";
+                temp = 0.5;
+            } else {
+                sys = system(mem);
+                instr = "Reis'in yüklediği '" + name + "' adlı PDF'e bakarak şu soruyu cevapla. Belgede yoksa açıkça söyle, uydurma. Soru: " + question;
+                temp = 0.4;
+            }
+            JSONObject user = new JSONObject().put("role", "user").put("parts", new JSONArray()
+                    .put(new JSONObject().put("inline_data", new JSONObject()
+                            .put("mime_type", "application/pdf")
+                            .put("data", android.util.Base64.encodeToString(pdf, android.util.Base64.NO_WRAP))))
+                    .put(new JSONObject().put("text", instr)));
+            pdf = null;
+            JSONObject body = new JSONObject()
+                    .put("systemInstruction", parts(sys))
+                    .put("contents", new JSONArray().put(user))
+                    .put("generationConfig", new JSONObject().put("temperature", temp).put("maxOutputTokens", mode == DOC_READ ? 60000 : 4000));
+            String raw = call(key, body, 240000);
+            if (raw == null) { ans.error = "net"; return ans; }
+            if (raw.startsWith("ERR")) { ans.error = raw; return ans; }
+            ans.reply = raw.replace("*", "").replace("#", "").trim();
+            if (ans.reply.isEmpty()) { ans.error = "err"; return ans; }
+            if (mode != DOC_READ) {
+                synchronized (Brain.class) {
+                    JSONObject m = load(c);
+                    JSONArray h = arr(m, "history");
+                    h.put(new JSONObject().put("role", "user").put("text", "[" + name + " adlı PDF hakkında] "
+                            + (mode == DOC_ANALYZE ? "Bu belgeyi analiz et" : question)));
+                    h.put(new JSONObject().put("role", "model").put("text", ans.reply));
+                    save(c, m);
+                }
+            }
+        } catch (OutOfMemoryError oom) {
+            ans.error = "big";
+        } catch (Exception e) {
+            ans.error = "err";
+        }
+        return ans;
+    }
+
     /** Eski konuşmaları özete katıp geçmişi kısaltır; hafıza büyüse de unutmaz. */
     private static void compress(Context c, String key) {
         try {
@@ -265,7 +352,9 @@ public class Brain {
     }
 
     /** Modelleri sırayla dener; metni döndürür, hata varsa "ERR..." ya da null. */
-    private static String call(String key, JSONObject body) {
+    private static String call(String key, JSONObject body) { return call(key, body, 60000); }
+
+    private static String call(String key, JSONObject body, int readTimeout) {
         String last = null;
         for (String model : MODELS) {
             HttpURLConnection c = null;
@@ -274,7 +363,7 @@ public class Brain {
                 c = (HttpURLConnection) u.openConnection();
                 c.setRequestMethod("POST");
                 c.setConnectTimeout(10000);
-                c.setReadTimeout(60000);
+                c.setReadTimeout(readTimeout);
                 c.setDoOutput(true);
                 c.setRequestProperty("Content-Type", "application/json");
                 c.setRequestProperty("x-goog-api-key", key);
